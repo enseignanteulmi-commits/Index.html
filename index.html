@@ -35,7 +35,7 @@
     .card { background: var(--panel); border: 1px solid #334155; border-radius: 12px; padding: 14px; }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
     label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 130px; }
-    input[type="number"], input[type="date"], input[type="datetime-local"] {
+    input[type="number"], input[type="date"], input[type="datetime-local"], select {
       background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 8px; padding: 8px;
     }
     .alarm-banner { display: none; padding: 12px; border-radius: 10px; background: rgba(239,68,68,.18); border: 1px solid var(--due); }
@@ -48,6 +48,7 @@
     .b-due { background: rgba(239,68,68,.25); color: #fca5a5; }
     .hud-bottom { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     #glb-status { font-size: 12px; color: var(--muted); }
+    .hint { margin-top: 8px; font-size: 12px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -89,6 +90,17 @@
         <label class="field"><span id="lbl-odo">Kilométrage actuel (km)</span>
           <input type="number" id="odo-km" value="19300" step="500" min="0" />
         </label>
+        <label class="field"><span id="lbl-monthly-km">Moyenne mensuelle (km/mois)</span>
+          <input type="number" id="monthly-km" value="1000" step="100" min="100" />
+        </label>
+        <label class="field"><span id="lbl-calc-mode">Calcul RDV vidange</span>
+          <select id="calc-mode">
+            <option value="km">Moyenne km (24 300 km)</option>
+            <option value="years">Durée catalogue (années)</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px;">
         <label class="field"><span id="lbl-last-date">Date dernier entretien</span>
           <input type="date" id="last-date" value="2026-06-15" />
         </label>
@@ -96,6 +108,7 @@
           <input type="datetime-local" id="rdv-dt" />
         </label>
       </div>
+      <div id="calc-summary" class="hint"></div>
       <div class="row" style="margin-top:10px;">
         <button id="btn-save">Calculer & Armer l’alarme</button>
         <button class="secondary" id="btn-notif">Activer notifications</button>
@@ -140,6 +153,10 @@
         snooze: "Reporter 24h",
         settings: "Paramètres KX1 & Alarme RDV",
         odo: "Kilométrage actuel (km)",
+        monthlyKm: "Moyenne mensuelle (km/mois)",
+        calcMode: "Calcul RDV vidange",
+        modeKm: "Moyenne km (24 300 km)",
+        modeYears: "Durée catalogue (années)",
         lastDate: "Date dernier entretien",
         rdv: "Prochain RDV (alarme)",
         save: "Calculer & Armer l’alarme",
@@ -152,6 +169,8 @@
         months: "m",
         status: { ok: "OK", warn: "BIENTÔT", due: "ÉCHU" },
         alarmSummary: (n, km, dt) => `${n} opération(s) échue(s) à ${km} km • RDV : ${dt}`,
+        calcKmHint: (targetKm, months, dateStr) => `Calcul km uniquement : cible ${targetKm} km (~${months} mois) → RDV le ${dateStr}.`,
+        calcYearsHint: (years, dateStr) => `Calcul catalogue uniquement : +${years} an(s) depuis le dernier entretien → RDV le ${dateStr}.`,
         zones: { engine: "Moteur & fluides", cabin: "Habitacle & CVC", fuel: "Carburant & canister", brakes: "Freins & roues" },
         icsSummary: km => `Entretien périodique KX1 (${km} km)`
       },
@@ -170,6 +189,10 @@
         snooze: "تأجيل 24 ساعة",
         settings: "إعدادات KX1 ومنبه الموعد",
         odo: "عداد المسافات الحالي (كم)",
+        monthlyKm: "المتوسط الشهري (كم/شهر)",
+        calcMode: "حساب موعد تغيير الزيت",
+        modeKm: "حسب المتوسط (24,300 كم)",
+        modeYears: "حسب الكتيب (بالسنوات)",
         lastDate: "تاريخ آخر صيانة",
         rdv: "الموعد القادم (المنبه)",
         save: "حساب وتفعيل المنبه",
@@ -182,6 +205,8 @@
         months: "ش",
         status: { ok: "جيد", warn: "قريباً", due: "مستحق" },
         alarmSummary: (n, km, dt) => `${n} عملية مستحقة عند ${km} كم • الموعد: ${dt}`,
+        calcKmHint: (targetKm, months, dateStr) => `حساب المسافة فقط: الهدف ${targetKm} كم (~${months} أشهر) ← الموعد ${dateStr}.`,
+        calcYearsHint: (years, dateStr) => `حساب الكتيب فقط: +${years} سنة من آخر صيانة ← الموعد ${dateStr}.`,
         zones: { engine: "المحرك والسوائل", cabin: "المقصورة والتكييف", fuel: "الوقود وعلبة الكربون", brakes: "الفرامل والعجلات" },
         icsSummary: km => `صيانة دورية لسيارة KX1 (${km} كم)`
       },
@@ -200,6 +225,10 @@
         snooze: "推迟 24 小时",
         settings: "KX1 参数与预约提醒",
         odo: "当前里程 (km)",
+        monthlyKm: "月均里程 (km/月)",
+        calcMode: "机油预约计算方式",
+        modeKm: "按里程均值 (24,300 km)",
+        modeYears: "按手册年限（年）",
         lastDate: "上次保养日期",
         rdv: "下次预约时间",
         save: "计算并启用提醒",
@@ -212,6 +241,8 @@
         months: "个月",
         status: { ok: "正常", warn: "即将到期", due: "已到期" },
         alarmSummary: (n, km, dt) => `当前 ${km} km 有 ${n} 项到期 • 预约：${dt}`,
+        calcKmHint: (targetKm, months, dateStr) => `仅按里程：目标 ${targetKm} km（约 ${months} 个月）→ ${dateStr}。`,
+        calcYearsHint: (years, dateStr) => `仅按手册：距上次保养 +${years} 年 → ${dateStr}。`,
         zones: { engine: "发动机与油液", cabin: "驾驶室与空调", fuel: "燃油与碳罐", brakes: "制动与车轮" },
         icsSummary: km => `KX1 定期保养 (${km} km)`
       }
@@ -222,10 +253,10 @@
         fr: { name: "Inspection huile moteur", spec: "Contrôle niveau & aspect (5 000 km)" },
         ar: { name: "فحص زيت المحرك", spec: "فحص المستوى والحالة (5,000 كم)" },
         zh: { name: "检查发动机机油", spec: "检查油位与油质 (5,000 km)" } },
-      { id: "oil", zone: "engine", km: 8000, months: 12,
-        fr: { name: "Vidange huile moteur + filtre", spec: "1.4 MPI 3,5 L (ACEA C5) — 8 000 km" },
-        ar: { name: "تغيير زيت المحرك والفلتر", spec: "1.4 MPI 3.5 لتر (ACEA C5) — 8,000 كم" },
-        zh: { name: "更换机油及机油滤清器", spec: "1.4 MPI 3.5L (ACEA C5) — 8,000 km" } },
+      { id: "oil", zone: "engine", km: 8000, months: 12, fixedNextKm: 24300,
+        fr: { name: "Vidange huile moteur + filtre", spec: "1.4 MPI 3,5 L (ACEA C5) — prochain RDV 24 300 km" },
+        ar: { name: "تغيير زيت المحرك والفلتر", spec: "1.4 MPI 3.5 لتر (ACEA C5) — الموعد القادم 24,300 كم" },
+        zh: { name: "更换机油及机油滤清器", spec: "1.4 MPI 3.5L (ACEA C5) — 下次 24,300 km" } },
       { id: "at_fluid", zone: "engine", km: 50000, months: 48,
         fr: { name: "Vidange boîte automatique (AT)", spec: "ATF SP-IV 6,7 L — sévérisé 50 000 km (au lieu de 60 000 km)" },
         ar: { name: "تغيير زيت علبة التروس الأوتوماتيكية (AT)", spec: "ATF SP-IV 6.7 لتر — كل 50,000 كم (بدلاً من 60,000 كم)" },
@@ -260,21 +291,53 @@
         zh: { name: "轮胎换位", spec: "每 5,000 km 检查" } }
     ];
 
-    const STORAGE_KEY = "kx1_state_v2";
+    const STORAGE_KEY = "kx1_state_v3";
     const defaultState = {
       lang: "fr",
       odoKm: 19300,
+      monthlyKm: 1000,
+      calcMode: "km",
       lastDate: "2026-06-15",
-      rdvDt: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+      rdvDt: "",
       snoozeUntil: 0,
       doneKm: {
         ...Object.fromEntries(TASKS.map(t => [t.id, 16000])),
-        oil: 16000,
+        oil: 16300,
         oil_check: 16000,
         at_fluid: 0
       }
     };
     let state = { ...defaultState, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") };
+
+    function toLocalInputValue(date) {
+      const pad = n => String(n).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function computeOilRdv() {
+      const oilTask = TASKS.find(t => t.id === "oil");
+      const targetKm = oilTask.fixedNextKm ?? ((state.doneKm.oil ?? 0) + oilTask.km);
+      const monthly = Math.max(100, Number(state.monthlyKm) || 1000);
+      const baseDate = state.lastDate ? new Date(`${state.lastDate}T09:00:00`) : new Date();
+
+      if (state.calcMode === "years") {
+        const years = Math.max(1, Math.round(oilTask.months / 12));
+        const d = new Date(baseDate);
+        d.setFullYear(d.getFullYear() + years);
+        return { date: d, hint: I18N[state.lang].calcYearsHint(years, d.toLocaleDateString(state.lang)) };
+      }
+
+      const remainingKm = Math.max(0, targetKm - state.odoKm);
+      const months = Math.ceil(remainingKm / monthly);
+      const d = new Date();
+      d.setMonth(d.getMonth() + months);
+      d.setHours(9, 0, 0, 0);
+      return { date: d, hint: I18N[state.lang].calcKmHint(targetKm, months, d.toLocaleDateString(state.lang)) };
+    }
+
+    if (!state.rdvDt) {
+      state.rdvDt = toLocalInputValue(computeOilRdv().date);
+    }
 
     // --- Scène 3D ---
     const canvas = document.getElementById("canvas3d");
@@ -364,77 +427,4 @@
       );
     });
 
-    document.getElementById("btn-clear-glb").onclick = () => {
-      if (loadedModel) { worldGroup.remove(loadedModel); loadedModel = null; }
-      bodyMesh.visible = true;
-      Object.values(zoneMeshes).forEach(m => m.material.opacity = 0.8);
-      document.getElementById("btn-clear-glb").style.display = "none";
-      document.getElementById("glb-input").value = "";
-      document.getElementById("glb-status").textContent = I18N[state.lang].glbDefault;
-    };
-
-    // --- Interaction ---
-    let exploded = false, drag = false, prevX = 0, rotY = 0.5;
-    canvas.addEventListener("pointerdown", e => { drag = true; prevX = e.clientX; });
-    window.addEventListener("pointerup", () => drag = false);
-    canvas.addEventListener("pointermove", e => {
-      if (!drag) return;
-      rotY += (e.clientX - prevX) * 0.01;
-      prevX = e.clientX;
-    });
-
-    const raycaster = new THREE.Raycaster();
-    canvas.addEventListener("click", e => {
-      if (!zonesGroup.visible) return;
-      const rect = canvas.getBoundingClientRect();
-      const pointer = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(Object.values(zoneMeshes));
-      if (hits.length) {
-        const key = hits[0].object.userData.key;
-        const t = I18N[state.lang];
-        const related = TASKS.filter(x => x.zone === key).map(x => x[state.lang].name).join(" • ");
-        document.getElementById("zone-info").textContent = `${t.zones[key]} — ${related}`;
-      }
-    });
-
-    document.getElementById("btn-explode").onclick = () => {
-      exploded = !exploded;
-      Object.values(zoneMeshes).forEach(m => { m.position.y = m.userData.baseY + (exploded ? 0.9 : 0); });
-    };
-    document.getElementById("btn-zones").onclick = () => { zonesGroup.visible = !zonesGroup.visible; };
-    document.getElementById("btn-reset").onclick = () => {
-      rotY = 0.5; exploded = false;
-      Object.values(zoneMeshes).forEach(m => { m.position.y = m.userData.baseY; });
-    };
-
-    function resize() {
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-    }
-    window.addEventListener("resize", resize);
-    resize();
-    (function animate() {
-      requestAnimationFrame(animate);
-      worldGroup.rotation.y = rotY;
-      renderer.render(scene, camera);
-    })();
-
-    // --- Traduction & État ---
-    function applyLanguage() {
-      const t = I18N[state.lang];
-      document.documentElement.lang = state.lang;
-      document.documentElement.dir = t.dir;
-      document.querySelectorAll(".lang-btn").forEach(b => b.classList.toggle("active", b.dataset.lang === state.lang));
-      document.getElementById("zone-info").textContent = t.zonePrompt;
-      document.getElementById("btn-explode").textContent = t.explode;
-      document.getElementById("btn-zones").textContent = t.zonesToggle;
-      document.getElementById("btn-reset").textContent = t.reset;
-      document.getElementById("lbl-load-glb").textContent = t.loadGlb;
-      document.getElementById("btn-clear-glb").textContent = t.clearGlb;
-    
+    document.getElementById("btn-clear-glb").onclick = ()
