@@ -1,3 +1,36 @@
+```html
+<!-- ... existing code ... -->
+        <label class="flex flex-col gap-1 text-xs text-slate-400">
+          <span id="lbl-odo">Kilométrage actuel (km)</span>
+          <input type="number" id="odo-km" value="19300" step="500" min="0" />
+        </label>
+<!-- ... existing code ... -->
+      { id: "oil", zone: "engine", km: 8000, months: 12,
+        fr: { name: "Vidange huile moteur + filtre", spec: "1.4 MPI 3,5 L (ACEA C5) — 8 000 km" },
+        ar: { name: "تغيير زيت المحرك والفلتر", spec: "1.4 MPI 3.5 لتر (ACEA C5) — 8,000 كم" },
+        zh: { name: "更换机油及机油滤清器", spec: "1.4 MPI 3.5L (ACEA C5) — 8,000 km" } },
+      { id: "at_fluid", zone: "engine", km: 50000, months: 48,
+        fr: { name: "Vidange boîte automatique (AT)", spec: "ATF SP-IV 6,7 L — sévérisé 50 000 km (au lieu de 60 000 km)" },
+        ar: { name: "تغيير زيت علبة التروس الأوتوماتيكية (AT)", spec: "ATF SP-IV 6.7 لتر — كل 50,000 كم (بدلاً من 60,000 كم)" },
+        zh: { name: "更换自动变速箱油 (AT)", spec: "ATF SP-IV 6.7L — 50,000 km（原 60,000 km）" } }
+    ];
+
+    const STORAGE_KEY = "kx1_state_v2";
+    const defaultState = {
+      lang: "fr",
+      odoKm: 19300,
+      lastDate: "2026-06-15",
+      rdvDt: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+      snoozeUntil: 0,
+      doneKm: {
+        ...Object.fromEntries(TASKS.map(t => [t.id, 16000])),
+        oil: 16000,
+        oil_check: 16000,
+        at_fluid: 0
+      }
+    };
+<!-- ... existing code ... -->
+```
 <!DOCTYPE html>
 <html lang="fr">
 <head>
