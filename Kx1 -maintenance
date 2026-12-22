@@ -1,10 +1,227 @@
-```html
-<!-- ... existing code ... -->
-        <label class="flex flex-col gap-1 text-xs text-slate-400">
-          <span id="lbl-odo">Kilométrage actuel (km)</span>
+
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KX1 — Catalogue 3D & Alarme Entretien</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --text: #f8fafc; --muted: #94a3b8;
+      --ok: #22c55e; --warn: #f59e0b; --due: #ef4444; --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 1.35fr 1fr; min-height: 100vh; }
+    @media (max-width: 960px) { body { grid-template-columns: 1fr; } }
+    #viewer-wrap { position: relative; min-height: 440px; border-inline-end: 1px solid #334155; }
+    #canvas3d { width: 100%; height: 100%; display: block; }
+    .hud-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+    .hud-top > * { pointer-events: auto; }
+    .pill { background: rgba(15,23,42,.88); border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
+    .lang-group { margin-inline-start: auto; display: flex; gap: 4px; background: rgba(15,23,42,.88); padding: 3px; border-radius: 8px; border: 1px solid #475569; }
+    .lang-btn { background: transparent; color: var(--muted); border: 0; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .lang-btn.active { background: var(--accent); color: #0f172a; }
+    button, .file-btn { background: var(--accent); color: #0f172a; border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    button.secondary, .file-btn.secondary { background: #334155; color: var(--text); }
+    .panel { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--panel); border: 1px solid #334155; border-radius: 12px; padding: 14px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 130px; }
+    input[type="number"], input[type="date"], input[type="datetime-local"] {
+      background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 8px; padding: 8px;
+    }
+    .alarm-banner { display: none; padding: 12px; border-radius: 10px; background: rgba(239,68,68,.18); border: 1px solid var(--due); }
+    .alarm-banner.active { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid #334155; text-align: start; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .b-ok { background: rgba(34,197,94,.2); color: #86efac; }
+    .b-warn { background: rgba(245,158,11,.2); color: #fcd34d; }
+    .b-due { background: rgba(239,68,68,.25); color: #fca5a5; }
+    .hud-bottom { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    #glb-status { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="viewer-wrap">
+    <canvas id="canvas3d"></canvas>
+    <div class="hud-top">
+      <div class="pill" id="zone-info">—</div>
+      <button class="secondary" id="btn-explode">Vue éclatée</button>
+      <button class="secondary" id="btn-zones">Zones</button>
+      <button class="secondary" id="btn-reset">Recentrer</button>
+      <div class="lang-group">
+        <button class="lang-btn active" data-lang="fr">FR</button>
+        <button class="lang-btn" data-lang="ar">عربي</button>
+        <button class="lang-btn" data-lang="zh">中文</button>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      <label class="file-btn">
+        <span id="lbl-load-glb">Charger modèle GLB</span>
+        <input type="file" id="glb-input" accept=".glb,.gltf" hidden />
+      </label>
+      <button class="secondary" id="btn-clear-glb" style="display:none;">Supprimer GLB</button>
+      <div class="pill" id="glb-status">Modèle par défaut (schématique)</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div id="alarm-banner" class="alarm-banner">
+      <div>
+        <strong id="lbl-alarm-title">ALERTE RDV ENTRETIEN</strong>
+        <div id="alarm-text" style="font-size:13px;"></div>
+      </div>
+      <button id="btn-snooze">Reporter 24h</button>
+    </div>
+
+    <div class="card">
+      <h3 id="lbl-settings" style="margin:0 0 10px;">Paramètres KX1 & Alarme RDV</h3>
+      <div class="row">
+        <label class="field"><span id="lbl-odo">Kilométrage actuel (km)</span>
           <input type="number" id="odo-km" value="19300" step="500" min="0" />
         </label>
-<!-- ... existing code ... -->
+        <label class="field"><span id="lbl-last-date">Date dernier entretien</span>
+          <input type="date" id="last-date" value="2026-06-15" />
+        </label>
+        <label class="field"><span id="lbl-rdv">Prochain RDV (alarme)</span>
+          <input type="datetime-local" id="rdv-dt" />
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <button id="btn-save">Calculer & Armer l’alarme</button>
+        <button class="secondary" id="btn-notif">Activer notifications</button>
+        <button class="secondary" id="btn-ics">Exporter RDV (.ics)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 id="lbl-catalog" style="margin:0 0 8px;">Catalogue d’entretien (extrait manuel)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th id="th-op">Opération</th>
+            <th id="th-zone">Zone</th>
+            <th id="th-freq">Périodicité</th>
+            <th id="th-status">État</th>
+            <th id="th-act">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tasks-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+    const I18N = {
+      fr: {
+        dir: "ltr",
+        zonePrompt: "Zone : cliquer sur un bloc 3D",
+        explode: "Vue éclatée",
+        zonesToggle: "Zones",
+        reset: "Recentrer",
+        loadGlb: "Charger modèle GLB",
+        clearGlb: "Supprimer GLB",
+        glbDefault: "Modèle par défaut (schématique)",
+        glbLoaded: name => `GLB chargé : ${name}`,
+        glbError: "Erreur de lecture du fichier GLB.",
+        alarmTitle: "ALERTE RDV ENTRETIEN",
+        snooze: "Reporter 24h",
+        settings: "Paramètres KX1 & Alarme RDV",
+        odo: "Kilométrage actuel (km)",
+        lastDate: "Date dernier entretien",
+        rdv: "Prochain RDV (alarme)",
+        save: "Calculer & Armer l’alarme",
+        notif: "Activer notifications",
+        ics: "Exporter RDV (.ics)",
+        catalog: "Catalogue d’entretien (extrait manuel)",
+        thOp: "Opération", thZone: "Zone", thFreq: "Périodicité", thStatus: "État", thAct: "Action",
+        done: "Fait",
+        next: "Prochain",
+        months: "m",
+        status: { ok: "OK", warn: "BIENTÔT", due: "ÉCHU" },
+        alarmSummary: (n, km, dt) => `${n} opération(s) échue(s) à ${km} km • RDV : ${dt}`,
+        zones: { engine: "Moteur & fluides", cabin: "Habitacle & CVC", fuel: "Carburant & canister", brakes: "Freins & roues" },
+        icsSummary: km => `Entretien périodique KX1 (${km} km)`
+      },
+      ar: {
+        dir: "rtl",
+        zonePrompt: "المنطقة: انقر على أحد الأجزاء ثلاثية الأبعاد",
+        explode: "عرض مفكك",
+        zonesToggle: "المناطق",
+        reset: "إعادة التوسيط",
+        loadGlb: "تحميل نموذج GLB",
+        clearGlb: "إزالة GLB",
+        glbDefault: "النموذج الافتراضي (تخطيطي)",
+        glbLoaded: name => `تم تحميل GLB: ${name}`,
+        glbError: "خطأ في قراءة ملف GLB.",
+        alarmTitle: "تنبيه موعد الصيانة",
+        snooze: "تأجيل 24 ساعة",
+        settings: "إعدادات KX1 ومنبه الموعد",
+        odo: "عداد المسافات الحالي (كم)",
+        lastDate: "تاريخ آخر صيانة",
+        rdv: "الموعد القادم (المنبه)",
+        save: "حساب وتفعيل المنبه",
+        notif: "تفعيل الإشعارات",
+        ics: "تصدير الموعد (.ics)",
+        catalog: "دليل الصيانة (مقتطف من الكتيب)",
+        thOp: "العملية", thZone: "المنطقة", thFreq: "الدورية", thStatus: "الحالة", thAct: "إجراء",
+        done: "تم",
+        next: "القادم",
+        months: "ش",
+        status: { ok: "جيد", warn: "قريباً", due: "مستحق" },
+        alarmSummary: (n, km, dt) => `${n} عملية مستحقة عند ${km} كم • الموعد: ${dt}`,
+        zones: { engine: "المحرك والسوائل", cabin: "المقصورة والتكييف", fuel: "الوقود وعلبة الكربون", brakes: "الفرامل والعجلات" },
+        icsSummary: km => `صيانة دورية لسيارة KX1 (${km} كم)`
+      },
+      zh: {
+        dir: "ltr",
+        zonePrompt: "区域：点击 3D 模块",
+        explode: "爆炸视图",
+        zonesToggle: "区域框",
+        reset: "重置视角",
+        loadGlb: "加载 GLB 模型",
+        clearGlb: "移除 GLB",
+        glbDefault: "默认模型（示意图）",
+        glbLoaded: name => `已加载 GLB：${name}`,
+        glbError: "无法读取 GLB 文件。",
+        alarmTitle: "保养预约提醒",
+        snooze: "推迟 24 小时",
+        settings: "KX1 参数与预约提醒",
+        odo: "当前里程 (km)",
+        lastDate: "上次保养日期",
+        rdv: "下次预约时间",
+        save: "计算并启用提醒",
+        notif: "开启通知",
+        ics: "导出日历 (.ics)",
+        catalog: "定期保养目录（手册摘录）",
+        thOp: "项目", thZone: "区域", thFreq: "周期", thStatus: "状态", thAct: "操作",
+        done: "已完成",
+        next: "下次",
+        months: "个月",
+        status: { ok: "正常", warn: "即将到期", due: "已到期" },
+        alarmSummary: (n, km, dt) => `当前 ${km} km 有 ${n} 项到期 • 预约：${dt}`,
+        zones: { engine: "发动机与油液", cabin: "驾驶室与空调", fuel: "燃油与碳罐", brakes: "制动与车轮" },
+        icsSummary: km => `KX1 定期保养 (${km} km)`
+      }
+    };
+
+    const TASKS = [
+      { id: "oil_check", zone: "engine", km: 5000, months: 6,
+        fr: { name: "Inspection huile moteur", spec: "Contrôle niveau & aspect (5 000 km)" },
+        ar: { name: "فحص زيت المحرك", spec: "فحص المستوى والحالة (5,000 كم)" },
+        zh: { name: "检查发动机机油", spec: "检查油位与油质 (5,000 km)" } },
       { id: "oil", zone: "engine", km: 8000, months: 12,
         fr: { name: "Vidange huile moteur + filtre", spec: "1.4 MPI 3,5 L (ACEA C5) — 8 000 km" },
         ar: { name: "تغيير زيت المحرك والفلتر", spec: "1.4 MPI 3.5 لتر (ACEA C5) — 8,000 كم" },
@@ -12,7 +229,35 @@
       { id: "at_fluid", zone: "engine", km: 50000, months: 48,
         fr: { name: "Vidange boîte automatique (AT)", spec: "ATF SP-IV 6,7 L — sévérisé 50 000 km (au lieu de 60 000 km)" },
         ar: { name: "تغيير زيت علبة التروس الأوتوماتيكية (AT)", spec: "ATF SP-IV 6.7 لتر — كل 50,000 كم (بدلاً من 60,000 كم)" },
-        zh: { name: "更换自动变速箱油 (AT)", spec: "ATF SP-IV 6.7L — 50,000 km（原 60,000 km）" } }
+        zh: { name: "更换自动变速箱油 (AT)", spec: "ATF SP-IV 6.7L — 50,000 km（原 60,000 km）" } },
+      { id: "air", zone: "engine", km: 5000, months: 6,
+        fr: { name: "Filtre à air moteur", spec: "Remplacement (R)" },
+        ar: { name: "فلتر هواء المحرك", spec: "استبدال (R)" },
+        zh: { name: "空气滤清器滤芯", spec: "更换 (R)" } },
+      { id: "cabin", zone: "cabin", km: 10000, months: 12,
+        fr: { name: "Filtre habitacle / clim", spec: "Contrôle / nettoyage" },
+        ar: { name: "فلتر المقصورة / التكييف", spec: "فحص / تنظيف" },
+        zh: { name: "空调空滤器元件", spec: "每 10,000 km 检查" } },
+      { id: "fuel", zone: "fuel", km: 20000, months: 24,
+        fr: { name: "Filtre à carburant", spec: "Conseillé standard" },
+        ar: { name: "فلتر الوقود", spec: "مستحسن للنوع القياسي" },
+        zh: { name: "燃油滤清器", spec: "建议每 20,000 km 更换" } },
+      { id: "canister", zone: "fuel", km: 40000, months: 48,
+        fr: { name: "Canister vapeurs", spec: "Remplacement (R)" },
+        ar: { name: "علبة الفحم (Canister)", spec: "استبدال (R)" },
+        zh: { name: "碳罐", spec: "每 40,000 km 更换" } },
+      { id: "timing", zone: "engine", km: 60000, months: 72,
+        fr: { name: "Courroie distribution", spec: "Remplacement (R)" },
+        ar: { name: "سير التوقيت", spec: "استبدال (R)" },
+        zh: { name: "发动机正时皮带", spec: "每 60,000 km 更换" } },
+      { id: "brake", zone: "brakes", km: 40000, months: 24,
+        fr: { name: "Liquide de frein", spec: "DOT-4 LV / ISO4925" },
+        ar: { name: "زيت الفرامل", spec: "DOT-4 LV / ISO4925" },
+        zh: { name: "制动液", spec: "DOT-4 LV / ISO4925" } },
+      { id: "tyres", zone: "brakes", km: 5000, months: 6,
+        fr: { name: "Permutation pneus", spec: "Contrôle pression & usure" },
+        ar: { name: "تبديل أماكن الإطارات", spec: "فحص الضغط والتآكل" },
+        zh: { name: "轮胎换位", spec: "每 5,000 km 检查" } }
     ];
 
     const STORAGE_KEY = "kx1_state_v2";
@@ -29,69 +274,167 @@
         at_fluid: 0
       }
     };
-<!-- ... existing code ... -->
-```
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Maintenance en cours — Kx1</title>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
+    let state = { ...defaultState, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") };
+
+    // --- Scène 3D ---
+    const canvas = document.getElementById("canvas3d");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(5.5, 4.2, 6.2);
+    camera.lookAt(0, 0.4, 0);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    dirLight.position.set(6, 10, 6);
+    scene.add(dirLight);
+    const backLight = new THREE.DirectionalLight(0x93c5fd, 0.6);
+    backLight.position.set(-6, 4, -6);
+    scene.add(backLight);
+
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    const bodyMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.85, 4.3),
+      new THREE.MeshStandardMaterial({ color: 0x334155, transparent: true, opacity: 0.35 })
+    );
+    bodyMesh.position.y = 0.7;
+    worldGroup.add(bodyMesh);
+
+    const zonesGroup = new THREE.Group();
+    worldGroup.add(zonesGroup);
+
+    const zoneDefs = {
+      engine: { pos: [0, 1.0, 1.2], size: [1.5, 0.65, 1.1] },
+      cabin:  { pos: [0, 1.15, -0.2], size: [1.5, 0.5, 1.0] },
+      fuel:   { pos: [0, 0.45, -1.5], size: [1.4, 0.35, 1.1] },
+      brakes: { pos: [1.15, 0.45, 1.3], size: [0.4, 0.7, 0.7] }
+    };
+    const zoneMeshes = {};
+    Object.entries(zoneDefs).forEach(([key, z]) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(...z.size),
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.8 })
+      );
+      m.position.set(...z.pos);
+      m.userData = { key, baseY: z.pos[1] };
+      zonesGroup.add(m);
+      zoneMeshes[key] = m;
+    });
+
+    // --- Chargeur GLB ---
+    const gltfLoader = new GLTFLoader();
+    let loadedModel = null;
+
+    document.getElementById("glb-input").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          if (loadedModel) worldGroup.remove(loadedModel);
+          loadedModel = gltf.scene;
+
+          const box = new THREE.Box3().setFromObject(loadedModel);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+          const maxDim = Math.max(size.x, size.y, size.z) || 1;
+          const scale = 4.3 / maxDim;
+          loadedModel.scale.setScalar(scale);
+          loadedModel.position.sub(center.multiplyScalar(scale));
+          loadedModel.position.y += (size.y * scale) / 2;
+
+          worldGroup.add(loadedModel);
+          bodyMesh.visible = false;
+          Object.values(zoneMeshes).forEach(m => m.material.opacity = 0.42);
+          document.getElementById("btn-clear-glb").style.display = "inline-flex";
+          document.getElementById("glb-status").textContent = I18N[state.lang].glbLoaded(file.name);
+          URL.revokeObjectURL(url);
+        },
+        undefined,
+        () => {
+          document.getElementById("glb-status").textContent = I18N[state.lang].glbError;
+          URL.revokeObjectURL(url);
+        }
+      );
+    });
+
+    document.getElementById("btn-clear-glb").onclick = () => {
+      if (loadedModel) { worldGroup.remove(loadedModel); loadedModel = null; }
+      bodyMesh.visible = true;
+      Object.values(zoneMeshes).forEach(m => m.material.opacity = 0.8);
+      document.getElementById("btn-clear-glb").style.display = "none";
+      document.getElementById("glb-input").value = "";
+      document.getElementById("glb-status").textContent = I18N[state.lang].glbDefault;
+    };
+
+    // --- Interaction ---
+    let exploded = false, drag = false, prevX = 0, rotY = 0.5;
+    canvas.addEventListener("pointerdown", e => { drag = true; prevX = e.clientX; });
+    window.addEventListener("pointerup", () => drag = false);
+    canvas.addEventListener("pointermove", e => {
+      if (!drag) return;
+      rotY += (e.clientX - prevX) * 0.01;
+      prevX = e.clientX;
+    });
+
+    const raycaster = new THREE.Raycaster();
+    canvas.addEventListener("click", e => {
+      if (!zonesGroup.visible) return;
+      const rect = canvas.getBoundingClientRect();
+      const pointer = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(Object.values(zoneMeshes));
+      if (hits.length) {
+        const key = hits[0].object.userData.key;
+        const t = I18N[state.lang];
+        const related = TASKS.filter(x => x.zone === key).map(x => x[state.lang].name).join(" • ");
+        document.getElementById("zone-info").textContent = `${t.zones[key]} — ${related}`;
+      }
+    });
+
+    document.getElementById("btn-explode").onclick = () => {
+      exploded = !exploded;
+      Object.values(zoneMeshes).forEach(m => { m.position.y = m.userData.baseY + (exploded ? 0.9 : 0); });
+    };
+    document.getElementById("btn-zones").onclick = () => { zonesGroup.visible = !zonesGroup.visible; };
+    document.getElementById("btn-reset").onclick = () => {
+      rotY = 0.5; exploded = false;
+      Object.values(zoneMeshes).forEach(m => { m.position.y = m.userData.baseY; });
+    };
+
+    function resize() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-    }
-    main {
-      max-width: 520px;
-      width: 100%;
-      background: var(--card);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      padding: 36px 28px;
-      text-align: center;
-    }
-    .badge {
-      display: inline-block;
-      font-size: 0.85rem;
-      color: var(--accent);
-      background: rgba(56, 189, 248, 0.12);
-      padding: 6px 12px;
-      border-radius: 999px;
-      margin-bottom: 16px;
-    }
-    h1 { font-size: 1.75rem; margin-bottom: 12px; }
-    p { color: var(--muted); line-height: 1.6; margin-bottom: 20px; }
-    a {
-      color: var(--accent);
-      text-decoration: none;
-      font-weight: 600;
-    }
-    a:hover { text-decoration: underline; }
-  </style>
-</head>
-<body>
-  <main>
-    <div class="badge">Maintenance programmée</div>
-    <h1>Nous revenons très vite</h1>
-    <p>
-      Le site <strong>Kx1</strong> est temporairement en cours de mise à jour.
-      Merci de réessayer dans quelques instants.
-    </p>
-    <a href="mailto:contact@exemple.dz">Contacter l'équipe</a>
-  </main>
-</body>
-</html>
+    window.addEventListener("resize", resize);
+    resize();
+    (function animate() {
+      requestAnimationFrame(animate);
+      worldGroup.rotation.y = rotY;
+      renderer.render(scene, camera);
+    })();
+
+    // --- Traduction & État ---
+    function applyLanguage() {
+      const t = I18N[state.lang];
+      document.documentElement.lang = state.lang;
+      document.documentElement.dir = t.dir;
+      document.querySelectorAll(".lang-btn").forEach(b => b.classList.toggle("active", b.dataset.lang === state.lang));
+      document.getElementById("zone-info").textContent = t.zonePrompt;
+      document.getElementById("btn-explode").textContent = t.explode;
+      document.getElementById("btn-zones").textContent = t.zonesToggle;
+      document.getElementById("btn-reset").textContent = t.reset;
+      document.getElementById("lbl-load-glb").textContent = t.loadGlb;
+      document.getElementById("btn-clear-glb").textContent = t.clearGlb;
+    
