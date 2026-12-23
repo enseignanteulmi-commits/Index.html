@@ -427,3 +427,174 @@
     });
 
     document.getElementById("btn-clear-glb").onclick = ()
+      exploded = !exploded;
+      Object.values(zoneMeshes).forEach(m => { m.position.y = m.userData.baseY + (exploded ? 0.9 : 0); });
+    };
+    document.getElementById("btn-zones").onclick = () => { zonesGroup.visible = !zonesGroup.visible; };
+    document.getElementById("btn-reset").onclick = () => {
+      rotY = 0.5; exploded = false;
+      Object.values(zoneMeshes).forEach(m => { m.position.y = m.userData.baseY; });
+    };
+
+    function resize() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener("resize", resize);
+    resize();
+    (function animate() {
+      requestAnimationFrame(animate);
+      worldGroup.rotation.y = rotY;
+      renderer.render(scene, camera);
+    })();
+
+    // --- Traduction & État ---
+    function applyLanguage() {
+      const t = I18N[state.lang];
+      document.documentElement.lang = state.lang;
+      document.documentElement.dir = t.dir;
+      document.querySelectorAll(".lang-btn").forEach(b => b.classList.toggle("active", b.dataset.lang === state.lang));
+      document.getElementById("zone-info").textContent = t.zonePrompt;
+      document.getElementById("btn-explode").textContent = t.explode;
+      document.getElementById("btn-zones").textContent = t.zonesToggle;
+      document.getElementById("btn-reset").textContent = t.reset;
+      document.getElementById("lbl-load-glb").textContent = t.loadGlb;
+      document.getElementById("btn-clear-glb").textContent = t.clearGlb;
+      if (!loadedModel) document.getElementById("glb-status").textContent = t.glbDefault;
+      document.getElementById("lbl-alarm-title").textContent = t.alarmTitle;
+      document.getElementById("btn-snooze").textContent = t.snooze;
+      document.getElementById("lbl-settings").textContent = t.settings;
+      document.getElementById("lbl-odo").textContent = t.odo;
+      document.getElementById("lbl-monthly-km").textContent = t.monthlyKm;
+      document.getElementById("lbl-calc-mode").textContent = t.calcMode;
+      const modeSelect = document.getElementById("calc-mode");
+      modeSelect.options[0].textContent = t.modeKm;
+      modeSelect.options[1].textContent = t.modeYears;
+      document.getElementById("lbl-last-date").textContent = t.lastDate;
+      document.getElementById("lbl-rdv").textContent = t.rdv;
+      document.getElementById("btn-save").textContent = t.save;
+      document.getElementById("btn-notif").textContent = t.notif;
+      document.getElementById("btn-ics").textContent = t.ics;
+      document.getElementById("lbl-catalog").textContent = t.catalog;
+      document.getElementById("th-op").textContent = t.thOp;
+      document.getElementById("th-zone").textContent = t.thZone;
+      document.getElementById("th-freq").textContent = t.thFreq;
+      document.getElementById("th-status").textContent = t.thStatus;
+      document.getElementById("th-act").textContent = t.thAct;
+      render();
+      checkAlarm();
+    }
+
+    document.querySelectorAll(".lang-btn").forEach(btn => {
+      btn.onclick = () => { state.lang = btn.dataset.lang; save(); applyLanguage(); };
+    });
+
+    function computeStatus(task) {
+      const t = I18N[state.lang];
+      const last = state.doneKm[task.id] ?? 0;
+      const nextKm = task.fixedNextKm ?? (last + task.km);
+      const remaining = nextKm - state.odoKm;
+      if (remaining <= 0) return { label: t.status.due, cls: "b-due", color: 0xef4444, nextKm };
+      if (remaining <= 1000) return { label: t.status.warn, cls: "b-warn", color: 0xf59e0b, nextKm };
+      return { label: t.status.ok, cls: "b-ok", color: 0x22c55e, nextKm };
+    }
+
+    function render() {
+      const t = I18N[state.lang];
+      document.getElementById("odo-km").value = state.odoKm;
+      document.getElementById("monthly-km").value = state.monthlyKm;
+      document.getElementById("calc-mode").value = state.calcMode;
+      document.getElementById("last-date").value = state.lastDate;
+      document.getElementById("rdv-dt").value = state.rdvDt;
+      document.getElementById("calc-summary").textContent = computeOilRdv().hint;
+
+      const zoneColors = { engine: 0x22c55e, cabin: 0x22c55e, fuel: 0x22c55e, brakes: 0x22c55e };
+      const prio = { 0xef4444: 3, 0xf59e0b: 2, 0x22c55e: 1 };
+
+      const tbody = document.getElementById("tasks-body");
+      tbody.innerHTML = "";
+      TASKS.forEach(task => {
+        const st = computeStatus(task);
+        const loc = task[state.lang];
+        if (prio[st.color] > prio[zoneColors[task.zone]]) zoneColors[task.zone] = st.color;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><strong>${loc.name}</strong><br><span style="color:#94a3b8;font-size:11px;">${loc.spec}</span></td>
+          <td>${t.zones[task.zone]}</td>
+          <td>${task.km} km / ${task.months}${t.months}<br><span style="font-size:11px;">${t.next} : ${st.nextKm} km</span></td>
+          <td><span class="badge ${st.cls}">${st.label}</span></td>
+          <td><button class="secondary">${t.done}</button></td>
+        `;
+        tr.querySelector("button").onclick = () => {
+          state.doneKm[task.id] = state.odoKm;
+          delete task.fixedNextKm;
+          save(); render(); checkAlarm();
+        };
+        tbody.appendChild(tr);
+      });
+
+      Object.entries(zoneColors).forEach(([k, c]) => zoneMeshes[k].material.color.setHex(c));
+    }
+
+    function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    function beep() {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      osc.frequency.value = 880;
+      osc.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => osc.stop(), 350);
+    }
+
+    function checkAlarm() {
+      const t = I18N[state.lang];
+      const target = new Date(state.rdvDt).getTime();
+      const now = Date.now();
+      const dueTasks = TASKS.filter(x => computeStatus(x).cls === "b-due").length;
+      const banner = document.getElementById("alarm-banner");
+      if ((target && now >= target && now > state.snoozeUntil) || dueTasks > 0) {
+        banner.classList.add("active");
+        document.getElementById("alarm-text").textContent =
+          t.alarmSummary(dueTasks, state.odoKm, state.rdvDt.replace("T", " "));
+      } else {
+        banner.classList.remove("active");
+      }
+    }
+
+    document.getElementById("calc-mode").onchange = (e) => {
+      state.calcMode = e.target.value;
+      state.rdvDt = toLocalInputValue(computeOilRdv().date);
+      save(); render(); checkAlarm();
+    };
+
+    document.getElementById("btn-save").onclick = () => {
+      state.odoKm = Number(document.getElementById("odo-km").value) || 0;
+      state.monthlyKm = Math.max(100, Number(document.getElementById("monthly-km").value) || 1000);
+      state.calcMode = document.getElementById("calc-mode").value;
+      state.lastDate = document.getElementById("last-date").value;
+      state.rdvDt = document.getElementById("rdv-dt").value || toLocalInputValue(computeOilRdv().date);
+      save(); render(); checkAlarm(); beep();
+    };
+    document.getElementById("btn-snooze").onclick = () => {
+      state.snoozeUntil = Date.now() + 86400000;
+      save(); checkAlarm();
+    };
+    document.getElementById("btn-notif").onclick = async () => {
+      if ("Notification" in window) await Notification.requestPermission();
+    };
+    document.getElementById("btn-ics").onclick = () => {
+      const dt = (state.rdvDt || "").replace(/[-:]/g, "") + "00";
+      const summary = I18N[state.lang].icsSummary(state.odoKm);
+      const ics = `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nSUMMARY:${summary}\nDTSTART:${dt}\nEND:VEVENT\nEND:VCALENDAR`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+      a.download = "kx1-entretien.ics";
+      a.click();
+    };
+
+    applyLanguage();
+    setInterval(checkAlarm, 30000);
+  </script>
+</body>
